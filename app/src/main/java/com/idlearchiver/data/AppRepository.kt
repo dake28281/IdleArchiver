@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import com.idlearchiver.AppEntry
+import com.idlearchiver.ArchiveState
 import com.idlearchiver.DAY_MILLIS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,14 +25,29 @@ class AppRepository(private val context: Context) {
             .mapNotNull { it.activityInfo?.packageName }
             .toSet()
         val lastUsed = readLastUsed(now)
+        // 成功归档的应用仍可能出现在 MATCH_ALL 列表中，按日志推导后统一排除，
+        // 保证"超过阈值"页面归档后立刻移除该条目，且不会重复自动归档。
+        val archived = ArchiveState.archivedPackages(settings.logs())
 
-        pm.getInstalledApplications(PackageManager.MATCH_ALL)
+        val infos = pm.getInstalledApplications(PackageManager.MATCH_ALL)
             .asSequence()
             .filter { it.packageName in launchable }
+            .filter { it.packageName !in archived }
+            .toList()
+
+        // 不可归档应用无需白名单保护：清理默认白名单里的系统组件残留。
+        val archivable = infos
+            .filter { isAppArchivable(pm, it.packageName, it) }
+            .map { it.packageName }
+            .toSet()
+        settings.pruneWhitelist(archivable)
+
+        infos.asSequence()
             .map { info ->
                 val installTime = runCatching {
                     pm.getPackageInfo(info.packageName, 0).firstInstallTime
                 }.getOrDefault(0L)
+                val canArchive = info.packageName in archivable
                 AppEntry(
                     packageName = info.packageName,
                     label = runCatching { pm.getApplicationLabel(info).toString() }
@@ -39,8 +55,8 @@ class AppRepository(private val context: Context) {
                     isSystem = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
                     installTime = installTime,
                     lastUsed = lastUsed[info.packageName],
-                    isArchivable = isAppArchivable(pm, info.packageName, info),
-                    isWhitelisted = settings.isWhitelisted(info.packageName),
+                    isArchivable = canArchive,
+                    isWhitelisted = canArchive && settings.isWhitelisted(info.packageName),
                     isSelf = info.packageName == context.packageName
                 )
             }

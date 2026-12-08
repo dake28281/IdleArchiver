@@ -44,6 +44,20 @@ class SettingsStore(private val context: Context) {
         prefs.edit().putStringSet(KEY_WHITELIST, updated).apply()
     }
 
+    /**
+     * 移除白名单中不可归档应用的残留条目：这类应用本来就不会被自动归档，
+     * 无需白名单保护。仅在内容确有变化时写盘。
+     */
+    fun pruneWhitelist(archivablePackages: Set<String>) {
+        val current = prefs.getStringSet(KEY_WHITELIST, emptySet()) ?: emptySet()
+        val keep = current.filterTo(mutableSetOf()) {
+            it == context.packageName || it in archivablePackages
+        }
+        if (keep.size != current.size) {
+            prefs.edit().putStringSet(KEY_WHITELIST, keep).apply()
+        }
+    }
+
     @Synchronized
     fun addLog(log: ArchiveLog) {
         val logs = readLogsMutable()

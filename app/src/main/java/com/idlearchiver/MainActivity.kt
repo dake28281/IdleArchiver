@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setWhitelist(app: AppEntry, whitelisted: Boolean) {
+        if (!AppFiltering.canWhitelist(app)) return
         store.setWhitelisted(app.packageName, whitelisted)
         apps = apps.map {
             if (it.packageName == app.packageName) it.copy(isWhitelisted = whitelisted) else it
@@ -138,6 +139,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val result = archiveManager.archive(app)
             logs = store.logs()
+            if (result.success) {
+                // 归档成功后立即从当前列表撤下，超过阈值页面不再显示该应用。
+                apps = apps.filterNot { it.packageName == app.packageName }
+            }
             Toast.makeText(
                 this@MainActivity,
                 if (result.success) "${app.label}：${result.message}" else "归档失败：${result.message}",
