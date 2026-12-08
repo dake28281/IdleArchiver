@@ -43,11 +43,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           export KEYSTORE_FILE="$RUNNER_TEMP/idle-archiver.jks"
-          printf '%s' "$KEYSTORE_BASE64" \
-            | sed -E 's/^[[:space:]]*KEYSTORE_BASE64=//' \
-            | tr -d '[:space:]' \
-            | base64 -d > "$KEYSTORE_FILE"
-          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+          CLEAN=$(printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=')
+          echo "Keystore base64 length: ${#CLEAN}"
+          printf '%s' "$CLEAN" | base64 -d > "$KEYSTORE_FILE" || { echo "base64 decode failed"; exit 1; }
+          echo "Decoded keystore bytes: $(stat -c%s "$KEYSTORE_FILE")"
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null || { echo "keystore validation failed"; exit 1; }
           ./gradlew assembleRelease --no-daemon --stacktrace
           rm -f "$KEYSTORE_FILE"
 
